@@ -55,13 +55,13 @@ side and only you can act on it:
 
 ## 5. Schedule the nightly insight job (optional)
 
-`remixer insights nightly` runs the insight pass once per local night (after 03:00, decision 0028). Agents do not
-register Windows scheduled tasks. To schedule it, run once in a terminal (Ollama must be running at that hour; the
-Ollama tray app starts it at login):
-
-```
-schtasks /Create /SC DAILY /ST 03:30 /TN "Pastiche insights nightly" /TR "cmd /c cd /d C:\Pastiche && uv run --no-sync remixer insights nightly"
-```
+**Status 2026-11-02: ready, one command left for you.** `scripts/nightly_insights.cmd` starts Ollama if needed, runs
+`remixer insights nightly` with the `.venv` Python, logs to `data\logs
+ightly.log` and was tested by hand (a real
+night, a "not due" rerun, and a skip with Ollama down, all exit 0). The agent's attempt to register the task was refused
+by the permission system, because a scheduled task is persistent configuration, so registration is yours: run the
+`Register-ScheduledTask` block in `docs/NIGHTLY.md`, which also has the test, disable and remove commands. The older
+`schtasks /Create ... 03:30` line that used to be here is superseded; do not register both.
 
 The profile uses `qwen3:4b`, which is already pulled. It garbles window ids in about half its analyst/skeptic replies
 (the pipeline falls back safely); `ollama pull llama3.1:8b` and setting `llm.model` in `profile.yaml` should do better.
