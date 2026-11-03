@@ -52,14 +52,16 @@ class PlayerBackend:
 
     def _tracks(self) -> list[dict]:
         out = []
-        for r in self.a.catalog.query("SELECT track_id, title, artist, duration_s, blob_key, synthetic, meta "
-                                      "FROM tracks WHERE blob_key IS NOT NULL ORDER BY created_at, track_id"):
+        # Ingested tracks may keep their audio in the blob store or in place at source_path (read, never written).
+        for r in self.a.catalog.query("SELECT track_id, title, artist, duration_s, blob_key, source_path, synthetic, "
+                                      "meta FROM tracks WHERE blob_key IS NOT NULL OR source_path IS NOT NULL "
+                                      "ORDER BY created_at, track_id"):
             meta = json.loads(r["meta"] or "{}")
             out.append({"track_id": r["track_id"], "track_version": meta.get("track_version", "v1"),
                         "title": r["title"] or r["track_id"][:12], "artist": r["artist"] or "",
                         "source_kind": meta.get("source_kind", "source"),
                         "duration_ms": round(1000 * (r["duration_s"] or 0)), "blob_key": r["blob_key"],
-                        "position": meta.get("position")})
+                        "source_path": r["source_path"], "position": meta.get("position")})
         renders = self.a.catalog.query(
             "SELECT r.recipe_id, r.blob_key, r.duration_s, v.root_id FROM renders r "
             "JOIN recipe_versions v ON v.recipe_id = r.recipe_id WHERE r.blob_key IS NOT NULL "
@@ -69,7 +71,7 @@ class PlayerBackend:
             out.append({"track_id": r["root_id"], "track_version": r["recipe_id"],
                         "title": f"Recombined {r['root_id'][:6]}", "artist": "Remixer", "source_kind": "generated",
                         "duration_ms": round(1000 * (r["duration_s"] or 0)), "blob_key": r["blob_key"],
-                        "position": None})
+                        "source_path": None, "position": None})
         return sorted(out, key=lambda t: (t["position"] is None, t["position"] or 0))
 
     def _has(self, table: str) -> bool:
@@ -81,7 +83,9 @@ class PlayerBackend:
 
     def audio_path(self, track_id: str) -> Path | None:
         t = next((t for t in self._tracks() if t["track_id"] == track_id), None)
-        return Path(self.a.blobs.path(t["blob_key"])) if t else None
+        if t is None:
+            return None
+        return Path(self.a.blobs.path(t["blob_key"])) if t["blob_key"] else Path(t["source_path"])
 
     # ---------------------------------------------------------------- events
     def append(self, rows: list[dict]) -> tuple[int, list[str]]:
@@ -188,18 +192,21 @@ def create_app(backend: PlayerBackend):
         path = backend.audio_path(name[:-4]) if name.endswith(".wav") else None
         if path is None or not path.exists():
             return js({"error": "no such track"}, 404)
-        data = path.read_bytes()
+        size = path.stat().st_size
         rng = request.headers.get("range")
         if rng and rng.startswith("bytes="):
             a, _, b = rng[6:].partition("-")
-            start = int(a) if a else max(0, len(data) - int(b))
-            end = min(int(b) if (a and b) else len(data) - 1, len(data) - 1)
-            if start >= len(data):
+            start = int(a) if a else max(0, size - int(b))
+            end = min(int(b) if (a and b) else size - 1, size - 1)
+            if start >= size:
                 return Response(status_code=416, media_type="audio/wav",
-                                headers={"Content-Range": f"bytes */{len(data)}"})
-            return Response(data[start:end + 1], status_code=206, media_type="audio/wav",
-                            headers={"Accept-Ranges": "bytes", "Content-Range": f"bytes {start}-{end}/{len(data)}"})
-        return Response(data, media_type="audio/wav", headers={"Accept-Ranges": "bytes"})
+                                headers={"Content-Range": f"bytes */{size}"})
+            with path.open("rb") as f:   # read only the requested range; source files can be tens of MB
+                f.seek(start)
+                part = f.read(end - start + 1)
+            return Response(part, status_code=206, media_type="audio/wav",
+                            headers={"Accept-Ranges": "bytes", "Content-Range": f"bytes {start}-{end}/{size}"})
+        return Response(path.read_bytes(), media_type="audio/wav", headers={"Accept-Ranges": "bytes"})
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD"])
     def static(path: str):
