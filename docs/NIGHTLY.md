@@ -17,7 +17,7 @@ the child exit code to Task Scheduler.
 The inline Python action starts the installed Ollama server if its local API
 is down and waits up to 60 seconds. It does not stop an existing or newly started
 server. The profile uses the already installed `qwen3:4b`; no model is downloaded.
-The existing `scripts/nightly_insights.cmd` is not used or changed.
+An earlier wrapper, `scripts/nightly_insights.cmd`, was never used by the task and was removed on 2026-11-03.
 
 The job runs once per local day after 03:00. An already completed day reports
 `{"skipped": "not due"}`. Unavailable Ollama reports
