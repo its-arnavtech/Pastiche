@@ -55,13 +55,11 @@ side and only you can act on it:
 
 ## 5. Schedule the nightly insight job (optional)
 
-`remixer insights nightly` runs the insight pass once per local night (after 03:00, decision 0028). Agents do not
-register Windows scheduled tasks. To schedule it, run once in a terminal (Ollama must be running at that hour; the
-Ollama tray app starts it at login):
-
-```
-schtasks /Create /SC DAILY /ST 03:30 /TN "Pastiche insights nightly" /TR "cmd /c cd /d C:\Pastiche && uv run --no-sync remixer insights nightly"
-```
+**Status 2026-11-03: done.** The task "Pastiche Nightly Insights" is registered (by gpt-sol, commit `926b8c3`): it runs daily at
+03:00 as you, only while you are logged on, with missed-start catch-up, and appends to `data\logs\nightly.log`. Its runs
+so far exited 0. `docs/NIGHTLY.md` has the exact register, test, disable and remove commands. Nothing is left for you
+here. One note: the task starts Ollama if it is down and leaves it running afterwards; close Ollama yourself if you do
+not want it in the background.
 
 The profile uses `qwen3:4b`, which is already pulled. It garbles window ids in about half its analyst/skeptic replies
 (the pipeline falls back safely); `ollama pull llama3.1:8b` and setting `llm.model` in `profile.yaml` should do better.

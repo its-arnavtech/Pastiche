@@ -81,3 +81,16 @@ def test_inbox_comes_from_the_nightly_state_with_answers_applied(client):
     assert r.status_code == 200, r.json()
     after = {i["insight_id"]: i for i in client.get("/api/insights").json()}
     assert after[first["insight_id"]]["answer"] == "yes"
+
+
+def test_tracks_with_audio_in_place_are_served_read_only(client, tmp_path):
+    src = tmp_path / "library" / "song.wav"
+    src.parent.mkdir()
+    src.write_bytes(b"RIFF" + bytes(range(256)) * 40)
+    before = src.read_bytes()
+    client.adapters.catalog.upsert("tracks", {"track_id": "in-place", "title": "In place", "source_path": str(src),
+                                              "duration_s": 1.0}, key=["track_id"])
+    assert "in-place" in [t["track_id"] for t in client.get("/api/tracks").json()]
+    part = client.get("/audio/in-place.wav", headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206 and part.content == before[10:20]
+    assert client.get("/audio/in-place.wav").content == before and src.read_bytes() == before
